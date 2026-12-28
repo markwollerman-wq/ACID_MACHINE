@@ -1,0 +1,41 @@
+name: Build plugin
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target AcidMid_VST3 AcidMid_AU
+
+      - name: Collect binaries
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R "build/AcidMid_artefacts/Release/VST3/Acid Mid.vst3" dist/
+          if [ -d "build/AcidMid_artefacts/Release/AU" ]; then cp -R build/AcidMid_artefacts/Release/AU/*.component dist/; fi
+          echo "Architectures:"; lipo -archs "dist/Acid Mid.vst3/Contents/MacOS/Acid Mid"
+          # Ad-hoc sign, then zip with ditto so the bundles keep their structure
+          for b in dist/*.vst3 dist/*.component; do [ -e "$b" ] && codesign --force --deep -s - "$b"; done
+          cd dist
+          ditto -c -k --keepParent "Acid Mid.vst3" AcidMid-VST3-mac.zip
+          [ -e "Acid Mid.component" ] && ditto -c -k --keepParent "Acid Mid.component" AcidMid-AU-mac.zip
+          rm -rf *.vst3 *.component
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AcidMid-macOS
+          path: dist
