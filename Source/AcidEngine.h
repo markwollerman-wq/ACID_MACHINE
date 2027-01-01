@@ -67,7 +67,7 @@ namespace acid
 
     //--------------------------------------------------------------------------
     //  Arranging
-    enum class Kind { sparse = 0, half, full, riser };
+    enum class Kind { sparse = 0, half, full, riser, stabs };   // stabs: INTRO, one burst every 4 / 2 / 1 bars
     juce::String kindName (Kind);
 
     struct Lift { const char* name; int up1, up2; };
@@ -78,6 +78,9 @@ namespace acid
     {
         int bars = 8;
         bool build = false;                  // false = FLAT (all full)
+        bool intro = false;                  // INTRO: stabs every 4 bars, then every 2, then every bar
+        float pattern = 0.5f;                // INTRO knob: 0 = long on every-4, 0.5 = equal stab counts, 1 = quick to every-bar
+        int stab4End = 0, stab2End = 0;      // INTRO borders (bar indices inside the body)
         bool rise = false;                   // last 8 bars = the 4-2-2 riser
         int lift = 0;
         float density = 1.0f;                // 0 = all sparse ... 1 = all full
@@ -90,9 +93,11 @@ namespace acid
     };
 
     void bordersFromDensity (Shape&);        // DENSITY knob -> the BUILD borders
+    void bordersFromPattern (Shape&);        // PATTERN knob -> the INTRO borders (fills the length)
+    juce::String introText (const Shape&);   // "4x9 · 2x9 · 1x10"
     void clampBorders (Shape&);
 
-    struct Section { int start = 0, end = 0; Kind kind = Kind::full; Kind riserDensity = Kind::full; };
+    struct Section { int start = 0, end = 0; Kind kind = Kind::full; Kind riserDensity = Kind::full; int period = 1; };
     std::vector<Section> sections (const Shape&);
 
     Riff pedalize (const Riff&, Key);        // pedal mode: the riff keeps snapping back to the root

@@ -62,6 +62,30 @@ int main (int argc, char** argv)
         for (auto& sec : sections (s)) t << kindName (sec.kind) << " " << sec.start + 1 << "-" << sec.end << "  ";
         std::printf ("density %.2f: %s\n", d, t.toRawUTF8());
     }
+    // 4b) INTRO: stabs every 4, then every 2, then every bar, filling the length
+    for (int bars : { 35, 64, 128 })
+        for (float p : { 0.0f, 0.5f, 1.0f })
+        {
+            Shape s; s.bars = bars; s.intro = true; s.pattern = p; bordersFromPattern (s);
+            juce::String t;
+            for (auto& sec : sections (s)) t << "every " << sec.period << " " << sec.start + 1 << "-" << sec.end << "  ";
+            std::printf ("INTRO %3d bars, pattern %.1f: %s  [%s]\n", bars, p, introText (s).toRawUTF8(), t.toRawUTF8());
+        }
+    {
+        Key k { 7, true };
+        Shape s; s.bars = 35; s.intro = true; s.pattern = 0.5f; bordersFromPattern (s);
+        auto r = generate (Groove::acid16, k, rng, decks);
+        auto a = arrange (r, s, k);
+        juce::String hitBars;
+        for (int b = 0; b < 35; ++b) { bool any = false; for (auto& x : a) if (x.t >= b * BAR && x.t < (b + 1) * BAR) any = true; hitBars << (any ? "x" : "-"); }
+        std::printf ("INTRO 35 bars %s -> bars with a stab: %s\n", introText (s).toRawUTF8(), hitBars.toRawUTF8());
+        s.bars = 43; s.rise = true; bordersFromPattern (s);
+        a = arrange (r, s, k);
+        hitBars = "";
+        for (int b = 0; b < 43; ++b) { bool any = false; for (auto& x : a) if (x.t >= b * BAR && x.t < (b + 1) * BAR) any = true; hitBars << (any ? "x" : "-"); }
+        std::printf ("INTRO 43 bars + RISE %s -> %s\n", introText (s).toRawUTF8(), hitBars.toRawUTF8());
+    }
+
     // 5) rock pedal mode
     {
         Key k { 9, true };

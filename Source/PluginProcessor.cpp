@@ -188,8 +188,15 @@ void AcidMidProcessor::setCloneMode (bool on)
 void AcidMidProcessor::setShape (const Shape& s, bool fromDensityKnob)
 {
     settings.shape = s;
-    if (fromDensityKnob) bordersFromDensity (settings.shape);
+    if (fromDensityKnob) { bordersFromDensity (settings.shape); bordersFromPattern (settings.shape); }
     clampBorders (settings.shape);
+    if (! fromDensityKnob && settings.shape.intro && settings.shape.bodyBars() > 0)
+    {
+        // INTRO borders dragged by hand: the PATTERN knob follows (share of stabs that are every-bar)
+        auto& sh = settings.shape;
+        const float n4 = (float) (sh.stab4End / 4), n1 = (float) (sh.bodyBars() - sh.stab2End);
+        sh.pattern = n4 + n1 > 0.0f ? juce::jlimit (0.0f, 1.0f, n1 / (n4 + n1)) : 0.5f;
+    }
     if (! fromDensityKnob && settings.shape.build && settings.shape.bodyBars() > 0)
     {
         // borders dragged by hand: the DENSITY knob shows roughly how full the build is
@@ -353,8 +360,8 @@ juce::String AcidMidProcessor::fileName (int slot, bool teaserOnly) const
     if (slot == kPedalSlot)
         return "SS-PEDAL_" + ks + "_" + bpm + "bpm_" + juce::String (settings.shape.bars) + "bars_" + st;
     const auto& c = cards[(size_t) juce::jlimit (0, NUM_CARDS - 1, slot)];
-    const juce::String shape = ! settings.shape.build ? (settings.shape.rise ? "flat-rise" : "flat")
-                                                      : (settings.shape.rise ? "build-rise" : "build");
+    const juce::String shape = juce::String (settings.shape.intro ? "intro" : (settings.shape.build ? "build" : "flat"))
+                               + (settings.shape.rise ? "-rise" : "");
     return c.id + "-AcidMid_" + juce::String (slot + 1).paddedLeft ('0', 2) + "_" + ks + "_" + bpm + "bpm_"
            + (c.riff.cloned ? juce::String ("clone") : grooveShort (c.riff.groove)) + "_" + juce::String (settings.shape.bars) + "bars-"
            + shape + (settings.shape.pedal ? "-pedal" : "") + "_" + st + (teaserOnly ? "_OS" : "");
@@ -384,7 +391,7 @@ juce::File AcidMidProcessor::fileFor (int slot, bool teaserOnly, bool forDrag)
         texts.add ("Riff: " + c.riff.desc);
         juce::String sec;
         for (auto& s : sections (settings.shape))
-            sec << kindName (s.kind) << " " << s.start + 1 << "-" << s.end
+            sec << kindName (s.kind) << (s.kind == Kind::stabs ? " every " + juce::String (s.period) : juce::String()) << " " << s.start + 1 << "-" << s.end
                 << (s.kind == Kind::riser ? " (" + juce::String (lift (settings.shape.lift).name) + ", " + kindName (s.riserDensity).toLowerCase() + ")" : juce::String()) << "  ";
         texts.add ("Shape: " + sec.trim());
         if (teaserOnly) texts.add ("One-shot teaser: a 4-step burst per bar from the riff");
@@ -419,6 +426,10 @@ void AcidMidProcessor::getStateInformation (juce::MemoryBlock& dest)
     const auto& s = settings.shape;
     xml.setAttribute ("bars", s.bars);
     xml.setAttribute ("build", s.build);
+    xml.setAttribute ("intro", s.intro);
+    xml.setAttribute ("pattern", s.pattern);
+    xml.setAttribute ("stab4End", s.stab4End);
+    xml.setAttribute ("stab2End", s.stab2End);
     xml.setAttribute ("rise", s.rise);
     xml.setAttribute ("lift", s.lift);
     xml.setAttribute ("density", s.density);
@@ -459,6 +470,10 @@ void AcidMidProcessor::setStateInformation (const void* data, int size)
     auto& s = settings.shape;
     s.bars = xml->getIntAttribute ("bars", 8);
     s.build = xml->getBoolAttribute ("build", false);
+    s.intro = xml->getBoolAttribute ("intro", false);
+    s.pattern = (float) xml->getDoubleAttribute ("pattern", 0.5);
+    s.stab4End = xml->getIntAttribute ("stab4End", 0);
+    s.stab2End = xml->getIntAttribute ("stab2End", 0);
     s.rise = xml->getBoolAttribute ("rise", false);
     s.lift = xml->getIntAttribute ("lift", 0);
     s.density = (float) xml->getDoubleAttribute ("density", 1.0);

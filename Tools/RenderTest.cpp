@@ -175,6 +175,14 @@ public:
         proc.generate();
         render (2.0, false, peak, ons);
         shot ("acidmid_build32");
+        // INTRO at 64 bars
+        s = proc.getSettings().shape;
+        s.bars = 64; s.build = false; s.intro = true; s.rise = true; s.pattern = 0.5f;
+        proc.setShape (s, true);
+        proc.play (0, false);
+        render (2.0, false, peak, ons);
+        std::printf ("INTRO 64 bars + RISE: %s, card 1 %d notes\n", introText (proc.getSettings().shape).toRawUTF8(), (int) proc.getCard (0).arranged.size());
+        shot ("acidmid_intro64");
         ed.reset();
         std::printf ("done\n");
         return 0;

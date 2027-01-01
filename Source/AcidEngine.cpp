@@ -608,6 +608,7 @@ juce::String kindName (Kind k)
         case Kind::sparse: return "SPARSE";
         case Kind::half:   return "HALF";
         case Kind::full:   return "FULL";
+        case Kind::stabs:  return "STABS";
         case Kind::riser:
         default:           return "RISER";
     }
@@ -625,6 +626,40 @@ void clampBorders (Shape& s)
     const int body = s.bodyBars();
     s.sparseEnd = juce::jlimit (0, body, s.sparseEnd);
     s.halfEnd = juce::jlimit (s.sparseEnd, body, s.halfEnd);
+    // INTRO: whole 4-bar steps, then whole 2-bar steps, the rest one bar each
+    s.stab4End = juce::jlimit (0, body, (s.stab4End / 4) * 4);
+    s.stab2End = juce::jlimit (s.stab4End, body, s.stab4End + ((s.stab2End - s.stab4End) / 2) * 2);
+}
+
+void bordersFromPattern (Shape& s)
+{
+    // weights per stab: low PATTERN spends longer on stabs every 4 bars, 0.5 gives about equal stab
+    // counts (like 4x5 - 2x5 - 1x5), high gets to the every-bar stabs sooner
+    const int body = s.bodyBars();
+    const double p = juce::jlimit (0.0, 1.0, (double) s.pattern);
+    // all three stages always play (when there's room): every 4, every 2, every bar
+    const double w4 = 0.25 + 1.75 * (1.0 - p), w2 = 1.0, w1 = 0.25 + 1.75 * p;
+    const double unit = body / (4.0 * w4 + 2.0 * w2 + 1.0 * w1);        // bars per "stab count"
+    const int minEach = body >= 14 ? 2 : (body >= 7 ? 1 : 0);
+    int n4 = juce::jmax (minEach, (int) std::round (unit * w4));
+    while (n4 > 0 && 4 * n4 + 3 * minEach > body) --n4;                 // leave room for the other two
+    const int rest = body - 4 * n4;
+    int n2 = juce::jmax (minEach, (int) std::round (unit * w2));
+    while (n2 > 0 && 2 * n2 + minEach > rest) --n2;
+    s.stab4End = 4 * n4;
+    s.stab2End = s.stab4End + 2 * n2;
+    clampBorders (s);
+}
+
+juce::String introText (const Shape& s)
+{
+    const int body = s.bodyBars();
+    const int n4 = s.stab4End / 4, n2 = (s.stab2End - s.stab4End) / 2, n1 = body - s.stab2End;
+    juce::StringArray parts;
+    if (n4 > 0) parts.add ("4x" + juce::String (n4));
+    if (n2 > 0) parts.add ("2x" + juce::String (n2));
+    if (n1 > 0) parts.add ("1x" + juce::String (n1));
+    return parts.joinIntoString (" - ");
 }
 
 void bordersFromDensity (Shape& s)
@@ -644,7 +679,13 @@ std::vector<Section> sections (const Shape& s)
 {
     std::vector<Section> out;
     const int body = s.bodyBars();
-    if (s.build)
+    if (s.intro)
+    {
+        if (s.stab4End > 0)             out.push_back ({ 0, s.stab4End, Kind::stabs, Kind::full, 4 });
+        if (s.stab2End > s.stab4End)    out.push_back ({ s.stab4End, s.stab2End, Kind::stabs, Kind::full, 2 });
+        if (body > s.stab2End)          out.push_back ({ s.stab2End, body, Kind::stabs, Kind::full, 1 });
+    }
+    else if (s.build)
     {
         if (s.sparseEnd > 0)          out.push_back ({ 0, s.sparseEnd, Kind::sparse });
         if (s.halfEnd > s.sparseEnd)  out.push_back ({ s.sparseEnd, s.halfEnd, Kind::half });
@@ -656,7 +697,7 @@ std::vector<Section> sections (const Shape& s)
     {
         Section r { body, s.bars, Kind::riser };
         // the riser plays at the density of what comes before it; on its own, DENSITY decides
-        if (! out.empty()) r.riserDensity = out.back().kind;
+        if (! out.empty()) r.riserDensity = out.back().kind == Kind::stabs ? Kind::sparse : out.back().kind;
         else r.riserDensity = ! s.build ? Kind::full : (s.density < 0.34f ? Kind::sparse : (s.density < 0.67f ? Kind::half : Kind::full));
         out.push_back (r);
     }
@@ -824,7 +865,12 @@ Notes arrange (const Riff& riffIn, const Shape& shapeIn, Key key)
     };
     for (auto& sec : sections (s))
     {
-        if (sec.kind == Kind::sparse) take (sparse, sec.start, sec.end);
+        if (sec.kind == Kind::stabs)
+        {
+            // one stab (the riff's burst for that bar) at the start of every 4 / 2 / 1 bars
+            for (int b = sec.start; b < sec.end; b += sec.period) take (sparse, b, b + 1);
+        }
+        else if (sec.kind == Kind::sparse) take (sparse, sec.start, sec.end);
         else if (sec.kind == Kind::half) take (halfN, sec.start, sec.end);
         else if (sec.kind == Kind::full) take (looped, sec.start, sec.end);
         else

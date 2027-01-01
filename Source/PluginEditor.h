@@ -77,7 +77,8 @@ public:
 private:
     float xForBar (double bar) const;
     int barForX (float x) const;
-    int borderAt (float x) const;          // 0 = sparse|half, 1 = half|full, -1 none
+    int borderAt (float x) const;          // 0 = first border, 1 = second border, -1 none (BUILD or INTRO)
+    int borderBar (int which) const;
     AcidMidProcessor& proc;
     int dragBorder = -1;
 };
@@ -140,10 +141,10 @@ private:
     AcidMidProcessor& proc;
     amui::LedLookAndFeel lnf;
 
-    juce::ComboBox keyBox, barsBox, grooveBox, liftBox;
+    juce::ComboBox keyBox, barsBox, grooveBox, liftBox, shapeBox;
     juce::TextButton minorButton { "MINOR" }, majorButton { "MAJOR" }, scratchButton { "FROM SCRATCH" }, cloneButton { "CLONE" },
                      loadButton { "LOAD MIDI" }, generateButton { "GENERATE" },
-                     flatButton { "FLAT" }, buildButton { "BUILD" }, riseButton { "RISE" }, pedalButton { "PEDAL" },
+                     riseButton { "RISE" }, pedalButton { "PEDAL" },
                      pedalPlay { "PLAY PEDAL" }, squareButton { "SQUARE" };
     DragChip pedalDrag { "DRAG PEDAL" };
     amui::Knob variation { "VARIATION" }, density { "DENSITY" }, accents { "ACCENTS" };

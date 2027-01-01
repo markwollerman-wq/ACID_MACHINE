@@ -12,6 +12,7 @@ juce::Colour amui::kindColour (Kind k)
     {
         case Kind::sparse: return blue;
         case Kind::half:   return yellow;
+        case Kind::stabs:  return juce::Colour (0xffb48cff);
         case Kind::full:   return red;
         case Kind::riser:
         default:           return green;
@@ -224,13 +225,20 @@ int SectionStrip::barForX (float x) const
     return juce::jlimit (0, bars, (int) std::round ((x - 8.0f) / ((float) getWidth() - 16.0f) * bars));
 }
 
+int SectionStrip::borderBar (int which) const
+{
+    const auto& s = proc.getSettings().shape;
+    if (s.intro) return which == 0 ? s.stab4End : s.stab2End;
+    return which == 0 ? s.sparseEnd : s.halfEnd;
+}
+
 int SectionStrip::borderAt (float x) const
 {
     const auto& s = proc.getSettings().shape;
-    if (! s.build) return -1;
-    // the half|full border first, so when both sit together you can still pull the half section open
-    if (std::abs (x - xForBar (s.halfEnd)) < 7.0f) return 1;
-    if (std::abs (x - xForBar (s.sparseEnd)) < 7.0f) return 0;
+    if (! s.build && ! s.intro) return -1;
+    // the second border first, so when both sit together you can still pull the middle section open
+    if (std::abs (x - xForBar (borderBar (1))) < 7.0f) return 1;
+    if (std::abs (x - xForBar (borderBar (0))) < 7.0f) return 0;
     return -1;
 }
 
@@ -242,9 +250,8 @@ void SectionStrip::mouseMove (const juce::MouseEvent& e)
 void SectionStrip::mouseDown (const juce::MouseEvent& e)
 {
     dragBorder = borderAt (e.position.x);
-    const auto& s = proc.getSettings().shape;
-    if (dragBorder == 1 && s.halfEnd == s.sparseEnd)
-        dragBorder = e.position.x < xForBar (s.halfEnd) ? 0 : 1;      // touching: pick by direction
+    if (dragBorder == 1 && borderBar (1) == borderBar (0))
+        dragBorder = e.position.x < xForBar (borderBar (1)) ? 0 : 1;   // touching: pick by direction
 }
 
 void SectionStrip::mouseDrag (const juce::MouseEvent& e)
@@ -252,6 +259,22 @@ void SectionStrip::mouseDrag (const juce::MouseEvent& e)
     if (dragBorder < 0) return;
     auto s = proc.getSettings().shape;
     const int bar = juce::jlimit (0, s.bodyBars(), barForX (e.position.x));
+    if (s.intro)
+    {
+        // every-4 block in whole 4-bar steps, every-2 block in whole 2-bar steps
+        if (dragBorder == 0)
+        {
+            const int len2 = s.stab2End - s.stab4End;
+            s.stab4End = juce::jlimit (0, (s.bodyBars() / 4) * 4, (int) std::round (bar / 4.0) * 4);
+            s.stab2End = juce::jmin (s.bodyBars(), s.stab4End + len2);
+        }
+        else
+            s.stab2End = juce::jmax (s.stab4End, s.stab4End + (int) std::round ((bar - s.stab4End) / 2.0) * 2);
+        clampBorders (s);
+        if (s.stab4End != proc.getSettings().shape.stab4End || s.stab2End != proc.getSettings().shape.stab2End)
+            proc.setShape (s, false);
+        return;
+    }
     if (dragBorder == 0) { s.sparseEnd = bar; s.halfEnd = juce::jmax (s.halfEnd, bar); }
     else                 { s.halfEnd = bar; s.sparseEnd = juce::jmin (s.sparseEnd, bar); }
     if (s.sparseEnd != proc.getSettings().shape.sparseEnd || s.halfEnd != proc.getSettings().shape.halfEnd)
@@ -275,6 +298,15 @@ void SectionStrip::paint (juce::Graphics& g)
         g.setColour (c.withAlpha (0.9f));
         g.drawRoundedRectangle (block, 4.0f, 1.3f);
         juce::String label = kindName (sec.kind);
+        if (sec.kind == Kind::stabs)
+        {
+            // a tick where each stab lands
+            g.setColour (c.withAlpha (0.9f));
+            for (int b = sec.start; b < sec.end; b += sec.period)
+                g.fillRect (xForBar (b) + 1.0f, block.getBottom() - 9.0f, juce::jmax (2.0f, xForBar (b + 1) - xForBar (b) - 2.0f) * 0.5f, 6.0f);
+            const int n = (sec.end - sec.start + sec.period - 1) / sec.period;
+            label = (sec.period == 1 ? juce::String ("EVERY BAR") : "EVERY " + juce::String (sec.period)) + " x" + juce::String (n);
+        }
         if (sec.kind == Kind::riser)
         {
             // 4 home, 2 up, 2 up again
@@ -298,8 +330,8 @@ void SectionStrip::paint (juce::Graphics& g)
                           juce::Justification::centred, 1, 0.6f);
     }
     // draggable borders
-    if (s.build)
-        for (int b : { s.sparseEnd, s.halfEnd })
+    if (s.build || s.intro)
+        for (int b : { borderBar (0), borderBar (1) })
         {
             const float x = xForBar (b);
             g.setColour (juce::Colours::white.withAlpha (0.85f));
@@ -326,7 +358,8 @@ void SectionStrip::paint (juce::Graphics& g)
     }
     g.setColour (muted);
     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-    g.drawText (s.build ? "ARRANGEMENT  -  drag the white borders to set where each section starts" : "ARRANGEMENT",
+    g.drawText (s.intro ? "ARRANGEMENT  -  INTRO: stabs every 4 bars, then every 2, then every bar. Drag the borders to change the counts."
+                : (s.build ? "ARRANGEMENT  -  drag the white borders to set where each section starts" : juce::String ("ARRANGEMENT")),
                 juce::Rectangle<float> (8.0f, 0.0f, r.getWidth() - 16.0f, 14.0f), juce::Justification::centredLeft);
 }
 
@@ -596,7 +629,7 @@ namespace
         else       { for (int x : Mf) if (x == pc) return true; }
         return false;
     }
-    const int barChoices[] = { 4, 8, 12, 16, 24, 32, 48, 64 };
+    const int barChoices[] = { 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256 };
 }
 
 AcidMidContent::AcidMidContent (AcidMidProcessor& p) : proc (p), strip (p), history (p)
@@ -607,8 +640,11 @@ AcidMidContent::AcidMidContent (AcidMidProcessor& p) : proc (p), strip (p), hist
     for (int b : barChoices) barsBox.addItem (juce::String (b) + " bars", b);
     for (int g = 0; g < 4; ++g) grooveBox.addItem (grooveName ((Groove) g), g + 1);
     for (int l = 0; l < NUM_LIFTS; ++l) liftBox.addItem (lift (l).name, l + 1);
-    for (auto* c : { &keyBox, &barsBox, &grooveBox, &liftBox }) addAndMakeVisible (*c);
-    for (auto* b : { &minorButton, &majorButton, &scratchButton, &cloneButton, &loadButton, &generateButton, &flatButton, &buildButton,
+    shapeBox.addItem ("FLAT", 1);
+    shapeBox.addItem ("BUILD", 2);
+    shapeBox.addItem ("INTRO", 3);
+    for (auto* c : { &keyBox, &barsBox, &grooveBox, &liftBox, &shapeBox }) addAndMakeVisible (*c);
+    for (auto* b : { &minorButton, &majorButton, &scratchButton, &cloneButton, &loadButton, &generateButton,
                      &riseButton, &pedalButton, &pedalPlay, &squareButton })
         addAndMakeVisible (*b);
     addAndMakeVisible (pedalDrag);
@@ -652,8 +688,16 @@ AcidMidContent::AcidMidContent (AcidMidProcessor& p) : proc (p), strip (p), hist
                               });
     };
     generateButton.onClick = [this] { proc.generate(); history.rescan(); };
-    flatButton.onClick = [this] { auto s = proc.getSettings().shape; s.build = false; proc.setShape (s, false); };
-    buildButton.onClick = [this] { auto s = proc.getSettings().shape; s.build = true; proc.setShape (s, true); };
+    shapeBox.onChange = [this]
+    {
+        if (updating) return;
+        auto s = proc.getSettings().shape;
+        const int id = shapeBox.getSelectedId();
+        s.build = id == 2;
+        s.intro = id == 3;
+        proc.setShape (s, true);
+    };
+    shapeBox.setTooltip ("FLAT: full acid all the way. BUILD: sparse, half, full. INTRO: stabs every 4 bars, then every 2, then every bar.");
     riseButton.onClick = [this] { auto s = proc.getSettings().shape; s.rise = ! s.rise; proc.setShape (s, true); };
     pedalButton.onClick = [this] { auto s = proc.getSettings().shape; s.pedal = ! s.pedal; proc.setShape (s, false); };
     liftBox.onChange = [this] { if (updating) return; auto s = proc.getSettings().shape; s.lift = liftBox.getSelectedId() - 1; proc.setShape (s, false); };
@@ -666,8 +710,20 @@ AcidMidContent::AcidMidContent (AcidMidProcessor& p) : proc (p), strip (p), hist
 
     variation.slider.onValueChange = [this] { variation.repaint(); if (! updating) proc.setVariation ((float) variation.slider.getValue()); };
     variation.format = [] (double v) { return v < 0.01 ? juce::String ("exact") : (v <= 0.5 ? "notes " : "notes+rhythm ") + juce::String (juce::roundToInt (v * 100)) + "%"; };
-    density.slider.onValueChange = [this] { density.repaint(); if (! updating) { auto s = proc.getSettings().shape; s.density = (float) density.slider.getValue(); proc.setShape (s, true); } };
-    density.format = [] (double v) { return v < 0.01 ? juce::String ("all sparse") : (v > 0.99 ? juce::String ("all full") : juce::String (juce::roundToInt (v * 100)) + "%"); };
+    density.slider.onValueChange = [this]
+    {
+        density.repaint();
+        if (updating) return;
+        auto s = proc.getSettings().shape;
+        if (s.intro) s.pattern = (float) density.slider.getValue();
+        else s.density = (float) density.slider.getValue();
+        proc.setShape (s, true);
+    };
+    density.format = [this] (double v)
+    {
+        if (proc.getSettings().shape.intro) return introText (proc.getSettings().shape);
+        return v < 0.01 ? juce::String ("all sparse") : (v > 0.99 ? juce::String ("all full") : juce::String (juce::roundToInt (v * 100)) + "%");
+    };
     accents.slider.onValueChange = [this] { accents.repaint(); if (! updating) { auto s = proc.getSettings().shape; s.accents = (float) accents.slider.getValue(); proc.setShape (s, false); } };
     accents.format = [] (double v) { return v < 0.01 ? juce::String ("flat") : juce::String (juce::roundToInt (v * 100)) + "%"; };
 
@@ -711,8 +767,8 @@ void AcidMidContent::refresh()
     cloneButton.setToggleState (st.clone, juce::dontSendNotification);
     variation.slider.setValue (st.variation, juce::dontSendNotification);
     variation.setEnabled (st.clone);
-    flatButton.setToggleState (! st.shape.build, juce::dontSendNotification);
-    buildButton.setToggleState (st.shape.build, juce::dontSendNotification);
+    shapeBox.setSelectedId (st.shape.intro ? 3 : (st.shape.build ? 2 : 1), juce::dontSendNotification);
+    density.label = st.shape.intro ? "PATTERN" : "DENSITY";
     riseButton.setToggleState (st.shape.rise, juce::dontSendNotification);
     riseButton.setEnabled (st.shape.bars >= RIFF_BARS);
     liftBox.setSelectedId (st.shape.lift + 1, juce::dontSendNotification);
@@ -722,8 +778,11 @@ void AcidMidContent::refresh()
     pedalDrag.setVisible (st.shape.pedal);
     pedalPlay.setToggleState (proc.getPlayingSlot() == AcidMidProcessor::kPedalSlot, juce::dontSendNotification);
     pedalPlay.setButtonText (proc.getPlayingSlot() == AcidMidProcessor::kPedalSlot ? "STOP PEDAL" : "PLAY PEDAL");
-    density.slider.setValue (st.shape.density, juce::dontSendNotification);
-    density.setEnabled (st.shape.build || (st.shape.rise && st.shape.bars == RIFF_BARS));
+    density.slider.setValue (st.shape.intro ? st.shape.pattern : st.shape.density, juce::dontSendNotification);
+    density.setEnabled (st.shape.intro || st.shape.build || (st.shape.rise && st.shape.bars == RIFF_BARS));
+    density.slider.setTooltip (st.shape.intro ? "INTRO: low = longer on stabs every 4 bars, middle = about equal counts, high = every-bar stabs sooner"
+                                              : "BUILD: how much of the build is sparse vs full. All the way up = full from bar 1.");
+    density.repaint();
     accents.slider.setValue (st.shape.accents, juce::dontSendNotification);
     for (auto& c : cards) c->refresh();
     strip.repaint();
@@ -767,8 +826,7 @@ void AcidMidContent::resized()
 
     // shape row
     const int y2 = 162;
-    flatButton.setBounds (28, y2, 62, 30);
-    buildButton.setBounds (92, y2, 68, 30);
+    shapeBox.setBounds (28, y2, 132, 30);
     riseButton.setBounds (174, y2, 62, 30);
     liftBox.setBounds (240, y2, 128, 30);
     pedalButton.setBounds (382, y2, 72, 30);
