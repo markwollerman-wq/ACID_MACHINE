@@ -67,7 +67,8 @@ namespace acid
 
     //--------------------------------------------------------------------------
     //  Arranging
-    enum class Kind { sparse = 0, half, full, riser, stabs };   // stabs: INTRO, one burst every 4 / 2 / 1 bars
+    // bar density: sparse = the first beat of the bar, half = first 2 beats, threeQ = first 3, full = all of it
+    enum class Kind { sparse = 0, half, full, riser, stabs, threeQ };   // stabs: INTRO hits every 4 / 2 / 1 bars
     juce::String kindName (Kind);
 
     struct Lift { const char* name; int up1, up2; };
@@ -81,10 +82,12 @@ namespace acid
         bool intro = false;                  // INTRO: stabs every 4 bars, then every 2, then every bar
         float pattern = 0.5f;                // INTRO knob: 0 = long on every-4, 0.5 = equal stab counts, 1 = quick to every-bar
         int stab4End = 0, stab2End = 0;      // INTRO borders (bar indices inside the body)
+        int stab1End = 0;                    // INTRO: end of the every-bar 3/4 hits (full bars after it)
         bool rise = false;                   // last 8 bars = the 4-2-2 riser
         int lift = 0;
         float density = 1.0f;                // 0 = all sparse ... 1 = all full
         int sparseEnd = 0, halfEnd = 0;      // BUILD borders (bar indices inside the body)
+        int threeEnd = 0;                    // BUILD: end of the 3/4 block (full after it)
         float accents = 0.5f;                // 0 = flat velocities, 0.5 = like the script, 1 = extra squelch
         bool pedal = false;                  // rock'n'roll pedal point
 
@@ -97,7 +100,8 @@ namespace acid
     juce::String introText (const Shape&);   // "4x9 · 2x9 · 1x10"
     void clampBorders (Shape&);
 
-    struct Section { int start = 0, end = 0; Kind kind = Kind::full; Kind riserDensity = Kind::full; int period = 1; };
+    struct Section { int start = 0, end = 0; Kind kind = Kind::full; Kind riserDensity = Kind::full; int period = 1; int quarters = 4; };
+    Notes barPortion (const Notes& notes, int bars, int quarters);   // the first 1-4 beats of every bar
     std::vector<Section> sections (const Shape&);
 
     Riff pedalize (const Riff&, Key);        // pedal mode: the riff keeps snapping back to the root

@@ -605,10 +605,11 @@ juce::String kindName (Kind k)
 {
     switch (k)
     {
-        case Kind::sparse: return "SPARSE";
-        case Kind::half:   return "HALF";
+        case Kind::sparse: return "1/4";
+        case Kind::half:   return "1/2";
         case Kind::full:   return "FULL";
         case Kind::stabs:  return "STABS";
+        case Kind::threeQ: return "3/4";
         case Kind::riser:
         default:           return "RISER";
     }
@@ -626,52 +627,59 @@ void clampBorders (Shape& s)
     const int body = s.bodyBars();
     s.sparseEnd = juce::jlimit (0, body, s.sparseEnd);
     s.halfEnd = juce::jlimit (s.sparseEnd, body, s.halfEnd);
-    // INTRO: whole 4-bar steps, then whole 2-bar steps, the rest one bar each
+    s.threeEnd = juce::jlimit (s.halfEnd, body, s.threeEnd);
+    // INTRO: whole 4-bar steps, then whole 2-bar steps, then single bars, then full bars
     s.stab4End = juce::jlimit (0, body, (s.stab4End / 4) * 4);
     s.stab2End = juce::jlimit (s.stab4End, body, s.stab4End + ((s.stab2End - s.stab4End) / 2) * 2);
+    s.stab1End = juce::jlimit (s.stab2End, body, s.stab1End);
 }
 
 void bordersFromPattern (Shape& s)
 {
-    // weights per stab: low PATTERN spends longer on stabs every 4 bars, 0.5 gives about equal stab
-    // counts (like 4x5 - 2x5 - 1x5), high gets to the every-bar stabs sooner
+    // hits every 4 bars (1/4 bar), every 2 (1/2 bar), every bar (3/4 bar), then full bars.
+    // Low PATTERN stays longer on the every-4 hits, 0.5 gives about equal hit counts, high gets to
+    // the every-bar hits sooner. The full bars at the end are about an eighth of the intro.
     const int body = s.bodyBars();
     const double p = juce::jlimit (0.0, 1.0, (double) s.pattern);
-    // all three stages always play (when there's room): every 4, every 2, every bar
+    int full = body >= 12 ? juce::jmax (2, (int) std::round (body * 0.125)) : (body >= 6 ? 1 : 0);
+    const int stabBody = body - full;
     const double w4 = 0.25 + 1.75 * (1.0 - p), w2 = 1.0, w1 = 0.25 + 1.75 * p;
-    const double unit = body / (4.0 * w4 + 2.0 * w2 + 1.0 * w1);        // bars per "stab count"
-    const int minEach = body >= 14 ? 2 : (body >= 7 ? 1 : 0);
+    const double unit = stabBody / (4.0 * w4 + 2.0 * w2 + 1.0 * w1);      // bars per "hit count"
+    const int minEach = stabBody >= 14 ? 2 : (stabBody >= 7 ? 1 : 0);
     int n4 = juce::jmax (minEach, (int) std::round (unit * w4));
-    while (n4 > 0 && 4 * n4 + 3 * minEach > body) --n4;                 // leave room for the other two
-    const int rest = body - 4 * n4;
+    while (n4 > 0 && 4 * n4 + 3 * minEach > stabBody) --n4;             // leave room for the others
+    const int rest = stabBody - 4 * n4;
     int n2 = juce::jmax (minEach, (int) std::round (unit * w2));
     while (n2 > 0 && 2 * n2 + minEach > rest) --n2;
     s.stab4End = 4 * n4;
     s.stab2End = s.stab4End + 2 * n2;
+    s.stab1End = stabBody;
     clampBorders (s);
 }
 
 juce::String introText (const Shape& s)
 {
     const int body = s.bodyBars();
-    const int n4 = s.stab4End / 4, n2 = (s.stab2End - s.stab4End) / 2, n1 = body - s.stab2End;
+    const int n4 = s.stab4End / 4, n2 = (s.stab2End - s.stab4End) / 2, n1 = s.stab1End - s.stab2End, nf = body - s.stab1End;
     juce::StringArray parts;
     if (n4 > 0) parts.add ("4x" + juce::String (n4));
     if (n2 > 0) parts.add ("2x" + juce::String (n2));
     if (n1 > 0) parts.add ("1x" + juce::String (n1));
+    if (nf > 0) parts.add ("full " + juce::String (nf));
     return parts.joinIntoString (" - ");
 }
 
 void bordersFromDensity (Shape& s)
 {
-    // DENSITY 0 = all sparse, 0.5 = a quarter sparse, half in the middle, a quarter full, 1 = all full
+    // DENSITY 0 = all 1/4 bars ... 1 = all full; in between the four bar densities share the build
     const int body = s.bodyBars();
-    const double d = juce::jlimit (0.0, 1.0, (double) s.density);
-    const double sparseF = (1.0 - d) * (1.0 - d), halfF = 2.0 * d * (1.0 - d);
+    const double d = juce::jlimit (0.0, 1.0, (double) s.density), e = 1.0 - d;
+    const double f1 = e * e * e, f2 = 3.0 * d * e * e, f3 = 3.0 * d * d * e;
     const int snap = body >= 16 ? 4 : (body >= 8 ? 2 : 1);           // keep phrases on 4-bar lines
     auto q = [&] (double bars) { return (int) std::round (bars / snap) * snap; };
-    s.sparseEnd = q (body * sparseF);
-    s.halfEnd = q (body * (sparseF + halfF));
+    s.sparseEnd = q (body * f1);
+    s.halfEnd = q (body * (f1 + f2));
+    s.threeEnd = q (body * (f1 + f2 + f3));
     clampBorders (s);
 }
 
@@ -681,25 +689,50 @@ std::vector<Section> sections (const Shape& s)
     const int body = s.bodyBars();
     if (s.intro)
     {
-        if (s.stab4End > 0)             out.push_back ({ 0, s.stab4End, Kind::stabs, Kind::full, 4 });
-        if (s.stab2End > s.stab4End)    out.push_back ({ s.stab4End, s.stab2End, Kind::stabs, Kind::full, 2 });
-        if (body > s.stab2End)          out.push_back ({ s.stab2End, body, Kind::stabs, Kind::full, 1 });
+        if (s.stab4End > 0)             out.push_back ({ 0, s.stab4End, Kind::stabs, Kind::full, 4, 1 });
+        if (s.stab2End > s.stab4End)    out.push_back ({ s.stab4End, s.stab2End, Kind::stabs, Kind::full, 2, 2 });
+        if (s.stab1End > s.stab2End)    out.push_back ({ s.stab2End, s.stab1End, Kind::stabs, Kind::full, 1, 3 });
+        if (body > s.stab1End)          out.push_back ({ s.stab1End, body, Kind::full, Kind::full, 1, 4 });
     }
     else if (s.build)
     {
-        if (s.sparseEnd > 0)          out.push_back ({ 0, s.sparseEnd, Kind::sparse });
-        if (s.halfEnd > s.sparseEnd)  out.push_back ({ s.sparseEnd, s.halfEnd, Kind::half });
-        if (body > s.halfEnd)         out.push_back ({ s.halfEnd, body, Kind::full });
+        if (s.sparseEnd > 0)          out.push_back ({ 0, s.sparseEnd, Kind::sparse, Kind::full, 1, 1 });
+        if (s.halfEnd > s.sparseEnd)  out.push_back ({ s.sparseEnd, s.halfEnd, Kind::half, Kind::full, 1, 2 });
+        if (s.threeEnd > s.halfEnd)   out.push_back ({ s.halfEnd, s.threeEnd, Kind::threeQ, Kind::full, 1, 3 });
+        if (body > s.threeEnd)        out.push_back ({ s.threeEnd, body, Kind::full, Kind::full, 1, 4 });
     }
     else if (body > 0)
         out.push_back ({ 0, body, Kind::full });
     if (s.riserBars() > 0)
     {
         Section r { body, s.bars, Kind::riser };
-        // the riser plays at the density of what comes before it; on its own, DENSITY decides
-        if (! out.empty()) r.riserDensity = out.back().kind == Kind::stabs ? Kind::sparse : out.back().kind;
+        // the riser keeps its own shape (bar density doesn't apply): it plays sparse, half or full
+        // depending on what comes before it; on its own, DENSITY decides
+        if (! out.empty())
+        {
+            const auto k = out.back().kind;
+            r.riserDensity = k == Kind::sparse || k == Kind::stabs ? Kind::sparse : (k == Kind::half ? Kind::half : Kind::full);
+        }
         else r.riserDensity = ! s.build ? Kind::full : (s.density < 0.34f ? Kind::sparse : (s.density < 0.67f ? Kind::half : Kind::full));
         out.push_back (r);
+    }
+    return out;
+}
+
+Notes barPortion (const Notes& notes, int bars, int quarters)
+{
+    // the riff from the downbeat for 1-4 beats, cut off there - the riff revealed a beat at a time
+    Notes out;
+    const int keep = juce::jlimit (1, 4, quarters) * TPB;
+    for (auto& x : notes)
+    {
+        const int b = x.t / BAR;
+        if (b >= bars) continue;
+        const int pos = x.t - b * BAR;
+        if (pos >= keep) continue;
+        auto y = x;
+        if (quarters < 4) y.len = std::min (y.len, keep - pos);
+        out.push_back (y);
     }
     return out;
 }
@@ -855,31 +888,29 @@ Notes arrange (const Riff& riffIn, const Shape& shapeIn, Key key)
     for (int b = 0; b < total; b += RIFF_BARS)
         for (auto& x : riff.notes)
             if (b * BAR + x.t < total * BAR) looped.push_back ({ b * BAR + x.t, x.len, x.pitch, x.vel });
-    const Notes sparse = oneShots (looped, riff.step, total);
-    const Notes halfN = halfBars (looped, total);
+    const Notes bursts = oneShots (looped, riff.step, total);        // fallback for bars whose first beat is silent
+    const Notes portions[5] = { {}, barPortion (looped, total, 1), barPortion (looped, total, 2), barPortion (looped, total, 3), looped };
 
     Notes out;
-    auto take = [&] (const Notes& src, int b0, int b1)
+    auto takeBar = [&] (int quarters, int b)
     {
-        for (auto& x : src) if (x.t >= b0 * BAR && x.t < b1 * BAR) out.push_back (x);
+        bool any = false;
+        for (auto& x : portions[quarters]) if (x.t >= b * BAR && x.t < (b + 1) * BAR) { out.push_back (x); any = true; }
+        if (! any && quarters == 1)                                  // nothing on the downbeat: use the riff's burst
+            for (auto& x : bursts) if (x.t >= b * BAR && x.t < (b + 1) * BAR) out.push_back (x);
     };
     for (auto& sec : sections (s))
     {
-        if (sec.kind == Kind::stabs)
-        {
-            // one stab (the riff's burst for that bar) at the start of every 4 / 2 / 1 bars
-            for (int b = sec.start; b < sec.end; b += sec.period) take (sparse, b, b + 1);
-        }
-        else if (sec.kind == Kind::sparse) take (sparse, sec.start, sec.end);
-        else if (sec.kind == Kind::half) take (halfN, sec.start, sec.end);
-        else if (sec.kind == Kind::full) take (looped, sec.start, sec.end);
-        else
+        if (sec.kind == Kind::riser)
         {
             Notes ss = stepSequence (riff.notes, s.lift);
             if (sec.riserDensity == Kind::sparse) ss = oneShots (ss, S16, RIFF_BARS, true);   // bar 8: the pickup roll
             else if (sec.riserDensity == Kind::half) ss = halfBars (ss, RIFF_BARS);
             for (auto& x : ss) out.push_back ({ x.t + sec.start * BAR, x.len, x.pitch, x.vel });
+            continue;
         }
+        // INTRO hits every 4 / 2 / 1 bars, BUILD every bar; each plays the first 1-4 beats of its bar
+        for (int b = sec.start; b < sec.end; b += juce::jmax (1, sec.period)) takeBar (sec.quarters, b);
     }
     applyAccents (out, s.accents);
     fixOverlaps (out);

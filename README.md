@@ -24,10 +24,10 @@ Built from the `acid_mid.py` script: the same four grooves, the step-sequencer r
 | **GROOVE** | 1/8 rock'n'roll acid, 1/16 pluck chords, 1/16 acid line (KI/KI style), 1/16 loops (root hammered, odd notes, gallop or octave jumps). |
 | **FROM SCRATCH / CLONE** | Clone keeps a MIDI file's rhythm and puts it in your key. Drop a .mid anywhere on the plugin or press LOAD MIDI. Card 1 is always the exact copy; **VARIATION** sets how far cards 2-10 drift (up to 50%: notes only; above: rhythm too). |
 | **GENERATE** | 10 new riffs. LOCKed cards stay. |
-| **SHAPE** | FLAT = full acid all the way. BUILD = sparse, then half, then full. INTRO = one stab every 4 bars, then every 2, then every bar, filling the length you set. |
-| **DENSITY** (BUILD) | How much of the build is sparse vs full. All the way up = full from bar 1. |
-| **PATTERN** (INTRO) | The same knob: low = longer on stabs every 4 bars, middle = about equal stab counts (4x5 - 2x5 - 1x5 at 35 bars), high = every-bar stabs sooner. It always fills LENGTH (minus the riser). The readout shows the counts. |
-| **Arrangement strip** | The sections in colour (blue sparse, yellow half, red full, purple stabs, green riser). Drag the white borders: in BUILD they set where each section starts (drag the half section to nothing to go straight from sparse to full); in INTRO they change how many stabs each stage gets (whole 4-bar and 2-bar steps). |
+| **SHAPE** | FLAT = full acid all the way. BUILD = each bar plays the riff's first 1/4, then 1/2, then 3/4, then the full bar. INTRO = hits every 4 bars (1/4 bar each), every 2 bars (1/2 bar), every bar (3/4 bar), then full bars, filling the length you set. The riser and FLAT keep their own shape. |
+| **DENSITY** (BUILD) | How the build shares out 1/4, 1/2, 3/4 and full bars. All the way down = all 1/4, all the way up = full from bar 1. |
+| **PATTERN** (INTRO) | The same knob: low = longer on stabs every 4 bars, middle = about equal hit counts, high = every-bar hits sooner. About an eighth of the intro is full bars at the end. It always fills LENGTH (minus the riser). The readout shows the counts, e.g. 4x7 2x6 1x9 +7 (+7 = full bars). |
+| **Arrangement strip** | The sections in colour (blue 1/4, yellow 1/2, orange 3/4, red full, purple intro hits, green riser). Drag the white borders: in BUILD they set where each section starts (drag the half section to nothing to go straight from sparse to full); in INTRO they change how many hits each stage gets (whole 4-bar and 2-bar steps) and where the full bars start. |
 | **RISE + LIFT** | Last 8 bars = 4 home, 2 up, 2 up again, the last bar rolls. LIFT: KI/KI (+2 +5), ROCK (+5 +7), HALF (+1 +2), OCTAVE. The riser plays at the density of the section before it (on its own, DENSITY decides: low = a sparse riser with a pickup roll in bar 8). |
 | **ACCENTS** | 0 = every note the same velocity, 50% = like the script, 100% = extra squelch. |
 | **PEDAL** | Rock'n'roll pedal point: the riff keeps snapping back to the root. Also gives the SS-PEDAL bass file (home note on the offbeat 8ths): PLAY PEDAL / DRAG PEDAL. |
@@ -42,7 +42,7 @@ Preview: with Ableton stopped it loops on its own clock at the project tempo; wi
 - **Like RY GLYPH 003** (root hammered, gallop drops, an odd note every other bar): G# minor, 1/16 loops, 8 bars, FLAT, RISE off, ACCENTS 0.
 - **Like the SS-08 _OS teaser** (one chord burst per bar, stepping up, pickup in bar 8): G minor, 1/16 pluck chords, 8 bars, BUILD, DENSITY all the way down, RISE on, KI/KI.
 - **8 bars of teaser, then the loop:** 16 bars, BUILD, drag the borders to sparse 1-8, full 9-16.
-- **Stab intro 4x5 - 2x5 - 1x5:** 35 bars, SHAPE INTRO, PATTERN in the middle. Add RISE (43 bars) to end on a sparse riser.
+- **Stab intro that opens up:** 35 bars, SHAPE INTRO, PATTERN in the middle, then drag the borders to the counts you want (e.g. 4x5, 2x5, 1x5 with no full bars). Add RISE to end on the riser.
 
 ## Files
 

@@ -13,6 +13,7 @@ juce::Colour amui::kindColour (Kind k)
         case Kind::sparse: return blue;
         case Kind::half:   return yellow;
         case Kind::stabs:  return juce::Colour (0xffb48cff);
+        case Kind::threeQ: return juce::Colour (0xffff8a3d);
         case Kind::full:   return red;
         case Kind::riser:
         default:           return green;
@@ -228,17 +229,17 @@ int SectionStrip::barForX (float x) const
 int SectionStrip::borderBar (int which) const
 {
     const auto& s = proc.getSettings().shape;
-    if (s.intro) return which == 0 ? s.stab4End : s.stab2End;
-    return which == 0 ? s.sparseEnd : s.halfEnd;
+    if (s.intro) return which == 0 ? s.stab4End : (which == 1 ? s.stab2End : s.stab1End);
+    return which == 0 ? s.sparseEnd : (which == 1 ? s.halfEnd : s.threeEnd);
 }
 
 int SectionStrip::borderAt (float x) const
 {
     const auto& s = proc.getSettings().shape;
     if (! s.build && ! s.intro) return -1;
-    // the second border first, so when both sit together you can still pull the middle section open
-    if (std::abs (x - xForBar (borderBar (1))) < 7.0f) return 1;
-    if (std::abs (x - xForBar (borderBar (0))) < 7.0f) return 0;
+    // the last border first, so when borders sit together you can still pull the sections open
+    for (int i = 2; i >= 0; --i)
+        if (std::abs (x - xForBar (borderBar (i))) < 7.0f) return i;
     return -1;
 }
 
@@ -250,8 +251,9 @@ void SectionStrip::mouseMove (const juce::MouseEvent& e)
 void SectionStrip::mouseDown (const juce::MouseEvent& e)
 {
     dragBorder = borderAt (e.position.x);
-    if (dragBorder == 1 && borderBar (1) == borderBar (0))
-        dragBorder = e.position.x < xForBar (borderBar (1)) ? 0 : 1;   // touching: pick by direction
+    // borders on top of each other: moving left takes the lowest one that sits there
+    while (dragBorder > 0 && borderBar (dragBorder - 1) == borderBar (dragBorder) && e.position.x < xForBar (borderBar (dragBorder)))
+        --dragBorder;
 }
 
 void SectionStrip::mouseDrag (const juce::MouseEvent& e)
@@ -259,25 +261,34 @@ void SectionStrip::mouseDrag (const juce::MouseEvent& e)
     if (dragBorder < 0) return;
     auto s = proc.getSettings().shape;
     const int bar = juce::jlimit (0, s.bodyBars(), barForX (e.position.x));
+    const auto before = proc.getSettings().shape;
     if (s.intro)
     {
-        // every-4 block in whole 4-bar steps, every-2 block in whole 2-bar steps
+        // every-4 hits in whole 4-bar steps, every-2 hits in whole 2-bar steps, the later blocks keep their size
+        const int len2 = s.stab2End - s.stab4End, len1 = s.stab1End - s.stab2End;
         if (dragBorder == 0)
         {
-            const int len2 = s.stab2End - s.stab4End;
             s.stab4End = juce::jlimit (0, (s.bodyBars() / 4) * 4, (int) std::round (bar / 4.0) * 4);
             s.stab2End = juce::jmin (s.bodyBars(), s.stab4End + len2);
+            s.stab1End = juce::jmin (s.bodyBars(), s.stab2End + len1);
+        }
+        else if (dragBorder == 1)
+        {
+            s.stab2End = juce::jmax (s.stab4End, s.stab4End + (int) std::round ((bar - s.stab4End) / 2.0) * 2);
+            s.stab1End = juce::jmin (s.bodyBars(), s.stab2End + len1);
         }
         else
-            s.stab2End = juce::jmax (s.stab4End, s.stab4End + (int) std::round ((bar - s.stab4End) / 2.0) * 2);
+            s.stab1End = juce::jmax (s.stab2End, bar);
         clampBorders (s);
-        if (s.stab4End != proc.getSettings().shape.stab4End || s.stab2End != proc.getSettings().shape.stab2End)
+        if (s.stab4End != before.stab4End || s.stab2End != before.stab2End || s.stab1End != before.stab1End)
             proc.setShape (s, false);
         return;
     }
-    if (dragBorder == 0) { s.sparseEnd = bar; s.halfEnd = juce::jmax (s.halfEnd, bar); }
-    else                 { s.halfEnd = bar; s.sparseEnd = juce::jmin (s.sparseEnd, bar); }
-    if (s.sparseEnd != proc.getSettings().shape.sparseEnd || s.halfEnd != proc.getSettings().shape.halfEnd)
+    int* b[] = { &s.sparseEnd, &s.halfEnd, &s.threeEnd };
+    *b[dragBorder] = bar;
+    for (int i = dragBorder + 1; i < 3; ++i) *b[i] = juce::jmax (*b[i], bar);        // keep them in order
+    for (int i = dragBorder - 1; i >= 0; --i) *b[i] = juce::jmin (*b[i], bar);
+    if (s.sparseEnd != before.sparseEnd || s.halfEnd != before.halfEnd || s.threeEnd != before.threeEnd)
         proc.setShape (s, false);
 }
 
@@ -305,7 +316,8 @@ void SectionStrip::paint (juce::Graphics& g)
             for (int b = sec.start; b < sec.end; b += sec.period)
                 g.fillRect (xForBar (b) + 1.0f, block.getBottom() - 9.0f, juce::jmax (2.0f, xForBar (b + 1) - xForBar (b) - 2.0f) * 0.5f, 6.0f);
             const int n = (sec.end - sec.start + sec.period - 1) / sec.period;
-            label = (sec.period == 1 ? juce::String ("EVERY BAR") : "EVERY " + juce::String (sec.period)) + " x" + juce::String (n);
+            label = (sec.period == 1 ? juce::String ("EVERY BAR") : "EVERY " + juce::String (sec.period)) + " x" + juce::String (n)
+                    + "  " + juce::String (sec.quarters) + "/4";
         }
         if (sec.kind == Kind::riser)
         {
@@ -331,7 +343,7 @@ void SectionStrip::paint (juce::Graphics& g)
     }
     // draggable borders
     if (s.build || s.intro)
-        for (int b : { borderBar (0), borderBar (1) })
+        for (int b : { borderBar (0), borderBar (1), borderBar (2) })
         {
             const float x = xForBar (b);
             g.setColour (juce::Colours::white.withAlpha (0.85f));
@@ -358,8 +370,8 @@ void SectionStrip::paint (juce::Graphics& g)
     }
     g.setColour (muted);
     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-    g.drawText (s.intro ? "ARRANGEMENT  -  INTRO: stabs every 4 bars, then every 2, then every bar. Drag the borders to change the counts."
-                : (s.build ? "ARRANGEMENT  -  drag the white borders to set where each section starts" : juce::String ("ARRANGEMENT")),
+    g.drawText (s.intro ? "ARRANGEMENT  -  INTRO: hits every 4 bars (1/4 bar), every 2 (1/2), every bar (3/4), then full bars. Drag the borders."
+                : (s.build ? "ARRANGEMENT  -  BUILD: 1/4, 1/2, 3/4 of each bar, then full. Drag the white borders to set where each starts." : juce::String ("ARRANGEMENT")),
                 juce::Rectangle<float> (8.0f, 0.0f, r.getWidth() - 16.0f, 14.0f), juce::Justification::centredLeft);
 }
 
@@ -721,7 +733,8 @@ AcidMidContent::AcidMidContent (AcidMidProcessor& p) : proc (p), strip (p), hist
     };
     density.format = [this] (double v)
     {
-        if (proc.getSettings().shape.intro) return introText (proc.getSettings().shape);
+        if (proc.getSettings().shape.intro)        // compact: "4x7 2x6 1x9 +7"
+            return introText (proc.getSettings().shape).replace (" - ", " ").replace ("full ", "+");
         return v < 0.01 ? juce::String ("all sparse") : (v > 0.99 ? juce::String ("all full") : juce::String (juce::roundToInt (v * 100)) + "%");
     };
     accents.slider.onValueChange = [this] { accents.repaint(); if (! updating) { auto s = proc.getSettings().shape; s.accents = (float) accents.slider.getValue(); proc.setShape (s, false); } };

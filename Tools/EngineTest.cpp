@@ -68,7 +68,7 @@ int main (int argc, char** argv)
         {
             Shape s; s.bars = bars; s.intro = true; s.pattern = p; bordersFromPattern (s);
             juce::String t;
-            for (auto& sec : sections (s)) t << "every " << sec.period << " " << sec.start + 1 << "-" << sec.end << "  ";
+            for (auto& sec : sections (s)) t << kindName (sec.kind) << " every " << sec.period << " q" << sec.quarters << " " << sec.start + 1 << "-" << sec.end << "  ";
             std::printf ("INTRO %3d bars, pattern %.1f: %s  [%s]\n", bars, p, introText (s).toRawUTF8(), t.toRawUTF8());
         }
     {
@@ -84,6 +84,34 @@ int main (int argc, char** argv)
         hitBars = "";
         for (int b = 0; b < 43; ++b) { bool any = false; for (auto& x : a) if (x.t >= b * BAR && x.t < (b + 1) * BAR) any = true; hitBars << (any ? "x" : "-"); }
         std::printf ("INTRO 43 bars + RISE %s -> %s\n", introText (s).toRawUTF8(), hitBars.toRawUTF8());
+    }
+
+    {
+        // what each hit plays: beats used per bar for the 35-bar intro
+        Key k { 7, true };
+        Shape s; s.bars = 35; s.intro = true; s.pattern = 0.5f; bordersFromPattern (s);
+        auto r = generate (Groove::loop16, k, rng, decks);
+        auto a = arrange (r, s, k);
+        juce::String line;
+        for (int b = 0; b < 35; ++b)
+        {
+            int last = -1;
+            for (auto& x : a) if (x.t >= b * BAR && x.t < (b + 1) * BAR) last = std::max (last, (x.t - b * BAR) / TPB);
+            line << (last < 0 ? "-" : juce::String (last + 1));
+        }
+        std::printf ("INTRO 35 bars %s -> beats reached per bar: %s\n", introText (s).toRawUTF8(), line.toRawUTF8());
+        Shape sb; sb.bars = 32; sb.build = true; sb.density = 0.5f; bordersFromDensity (sb);
+        a = arrange (r, sb, k);
+        line = "";
+        for (int b = 0; b < 32; ++b)
+        {
+            int last = -1;
+            for (auto& x : a) if (x.t >= b * BAR && x.t < (b + 1) * BAR) last = std::max (last, (x.t - b * BAR) / TPB);
+            line << (last < 0 ? "-" : juce::String (last + 1));
+        }
+        juce::String t;
+        for (auto& sec : sections (sb)) t << kindName (sec.kind) << " " << sec.start + 1 << "-" << sec.end << "  ";
+        std::printf ("BUILD 32 bars density 0.5: %s-> beats reached: %s\n", t.toRawUTF8(), line.toRawUTF8());
     }
 
     // 5) rock pedal mode

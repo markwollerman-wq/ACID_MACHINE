@@ -194,7 +194,7 @@ void AcidMidProcessor::setShape (const Shape& s, bool fromDensityKnob)
     {
         // INTRO borders dragged by hand: the PATTERN knob follows (share of stabs that are every-bar)
         auto& sh = settings.shape;
-        const float n4 = (float) (sh.stab4End / 4), n1 = (float) (sh.bodyBars() - sh.stab2End);
+        const float n4 = (float) (sh.stab4End / 4), n1 = (float) (sh.stab1End - sh.stab2End);
         sh.pattern = n4 + n1 > 0.0f ? juce::jlimit (0.0f, 1.0f, n1 / (n4 + n1)) : 0.5f;
     }
     if (! fromDensityKnob && settings.shape.build && settings.shape.bodyBars() > 0)
@@ -202,7 +202,8 @@ void AcidMidProcessor::setShape (const Shape& s, bool fromDensityKnob)
         // borders dragged by hand: the DENSITY knob shows roughly how full the build is
         auto& sh = settings.shape;
         const float body = (float) sh.bodyBars();
-        sh.density = juce::jlimit (0.0f, 1.0f, ((float) (sh.halfEnd - sh.sparseEnd) * 0.5f + (body - (float) sh.halfEnd)) / body);
+        sh.density = juce::jlimit (0.0f, 1.0f, ((float) (sh.halfEnd - sh.sparseEnd) / 3.0f + (float) (sh.threeEnd - sh.halfEnd) * 2.0f / 3.0f
+                                                 + (body - (float) sh.threeEnd)) / body);
     }
     rearrange();
     changed();
@@ -391,7 +392,8 @@ juce::File AcidMidProcessor::fileFor (int slot, bool teaserOnly, bool forDrag)
         texts.add ("Riff: " + c.riff.desc);
         juce::String sec;
         for (auto& s : sections (settings.shape))
-            sec << kindName (s.kind) << (s.kind == Kind::stabs ? " every " + juce::String (s.period) : juce::String()) << " " << s.start + 1 << "-" << s.end
+            sec << (s.kind == Kind::stabs ? "HITS every " + juce::String (s.period) + " (" + juce::String (s.quarters) + "/4 bar)" : kindName (s.kind))
+                << " " << s.start + 1 << "-" << s.end
                 << (s.kind == Kind::riser ? " (" + juce::String (lift (settings.shape.lift).name) + ", " + kindName (s.riserDensity).toLowerCase() + ")" : juce::String()) << "  ";
         texts.add ("Shape: " + sec.trim());
         if (teaserOnly) texts.add ("One-shot teaser: a 4-step burst per bar from the riff");
@@ -430,6 +432,8 @@ void AcidMidProcessor::getStateInformation (juce::MemoryBlock& dest)
     xml.setAttribute ("pattern", s.pattern);
     xml.setAttribute ("stab4End", s.stab4End);
     xml.setAttribute ("stab2End", s.stab2End);
+    xml.setAttribute ("stab1End", s.stab1End);
+    xml.setAttribute ("threeEnd", s.threeEnd);
     xml.setAttribute ("rise", s.rise);
     xml.setAttribute ("lift", s.lift);
     xml.setAttribute ("density", s.density);
@@ -474,6 +478,8 @@ void AcidMidProcessor::setStateInformation (const void* data, int size)
     s.pattern = (float) xml->getDoubleAttribute ("pattern", 0.5);
     s.stab4End = xml->getIntAttribute ("stab4End", 0);
     s.stab2End = xml->getIntAttribute ("stab2End", 0);
+    s.stab1End = xml->getIntAttribute ("stab1End", s.stab2End);
+    s.threeEnd = xml->getIntAttribute ("threeEnd", s.halfEnd);
     s.rise = xml->getBoolAttribute ("rise", false);
     s.lift = xml->getIntAttribute ("lift", 0);
     s.density = (float) xml->getDoubleAttribute ("density", 1.0);
