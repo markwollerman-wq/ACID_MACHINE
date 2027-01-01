@@ -114,6 +114,32 @@ int main (int argc, char** argv)
         std::printf ("BUILD 32 bars density 0.5: %s-> beats reached: %s\n", t.toRawUTF8(), line.toRawUTF8());
     }
 
+    {
+        // STAB knob + per-hit overrides
+        Key k { 7, true };
+        Shape s; s.bars = 35; s.intro = true; s.pattern = 0.5f; bordersFromPattern (s);
+        auto r = generate (Groove::loop16, k, rng, decks);
+        auto beats = [&] (const Shape& sh)
+        {
+            auto a = arrange (r, sh, k);
+            juce::String line;
+            for (int b = 0; b < sh.bars; ++b)
+            {
+                int last = -1;
+                for (auto& x : a) if (x.t >= b * BAR && x.t < (b + 1) * BAR) last = std::max (last, (x.t - b * BAR) / TPB);
+                line << (last < 0 ? "-" : juce::String (last + 1));
+            }
+            return line;
+        };
+        s.stabDensity = 0; std::printf ("STAB GROW: %s\n", beats (s).toRawUTF8());
+        s.stabDensity = 2; std::printf ("STAB 1/2:  %s\n", beats (s).toRawUTF8());
+        s.stabDensity = 4; std::printf ("STAB FULL: %s\n", beats (s).toRawUTF8());
+        s.stabDensity = 1; s.hitDensity[0] = 4; s.hitDensity[8] = 2; s.hitDensity[16] = 3;
+        std::printf ("STAB 1/4 + bar1 full, bar9 1/2, bar17 3/4: %s\n", beats (s).toRawUTF8());
+        Shape b; b.bars = 16; b.build = true; b.density = 0.5f; bordersFromDensity (b); b.hitDensity[0] = 4; b.hitDensity[15] = 1;
+        std::printf ("BUILD 16 + bar1 full, bar16 1/4:  %s\n", beats (b).toRawUTF8());
+    }
+
     // 5) rock pedal mode
     {
         Key k { 9, true };

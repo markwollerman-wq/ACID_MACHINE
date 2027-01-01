@@ -719,6 +719,25 @@ std::vector<Section> sections (const Shape& s)
     return out;
 }
 
+std::vector<Hit> hits (const Shape& s)
+{
+    std::vector<Hit> out;
+    if (! s.intro && ! s.build) return out;
+    for (auto& sec : sections (s))
+    {
+        if (sec.kind == Kind::riser) continue;
+        int def = sec.quarters;
+        if (s.intro && s.stabDensity > 0 && sec.kind == Kind::stabs) def = s.stabDensity;   // STAB knob (the full bars stay full)
+        for (int b = sec.start; b < sec.end; b += juce::jmax (1, sec.period))
+        {
+            auto it = s.hitDensity.find (b);
+            const bool ov = it != s.hitDensity.end();
+            out.push_back ({ b, ov ? juce::jlimit (1, 4, it->second) : def, def, ov, sec.kind });
+        }
+    }
+    return out;
+}
+
 Notes barPortion (const Notes& notes, int bars, int quarters)
 {
     // the riff from the downbeat for 1-4 beats, cut off there - the riff revealed a beat at a time
@@ -909,9 +928,11 @@ Notes arrange (const Riff& riffIn, const Shape& shapeIn, Key key)
             for (auto& x : ss) out.push_back ({ x.t + sec.start * BAR, x.len, x.pitch, x.vel });
             continue;
         }
-        // INTRO hits every 4 / 2 / 1 bars, BUILD every bar; each plays the first 1-4 beats of its bar
-        for (int b = sec.start; b < sec.end; b += juce::jmax (1, sec.period)) takeBar (sec.quarters, b);
+        if (! s.intro && ! s.build)
+            for (int b = sec.start; b < sec.end; ++b) takeBar (4, b);        // FLAT: the riff as it is
     }
+    // INTRO hits every 4 / 2 / 1 bars, BUILD every bar; each plays the first 1-4 beats of its bar
+    for (auto& h : hits (s)) takeBar (h.quarters, h.bar);
     applyAccents (out, s.accents);
     fixOverlaps (out);
     // nothing rings past the end

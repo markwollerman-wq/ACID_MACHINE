@@ -177,8 +177,11 @@ public:
         shot ("acidmid_build32");
         // INTRO at 64 bars
         s = proc.getSettings().shape;
-        s.bars = 64; s.build = false; s.intro = true; s.rise = true; s.pattern = 0.5f;
+        s.bars = 64; s.build = false; s.intro = true; s.rise = true; s.pattern = 0.5f; s.stabDensity = 0;
         proc.setShape (s, true);
+        s = proc.getSettings().shape;
+        s.hitDensity[0] = 4; s.hitDensity[4] = 3; s.hitDensity[8] = 2;      // a few hits set by hand
+        proc.setShape (s, false);
         proc.play (0, false);
         render (2.0, false, peak, ons);
         std::printf ("INTRO 64 bars + RISE: %s, card 1 %d notes\n", introText (proc.getSettings().shape).toRawUTF8(), (int) proc.getCard (0).arranged.size());

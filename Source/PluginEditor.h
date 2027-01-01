@@ -72,15 +72,21 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override { dragBorder = -1; }
+    void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
 private:
     float xForBar (double bar) const;
     int barForX (float x) const;
     int borderAt (float x) const;          // 0 = first border, 1 = second border, -1 none (BUILD or INTRO)
     int borderBar (int which) const;
+    juce::Rectangle<float> lane() const;
+    int hitAt (float x) const;              // bar index of the hit under x, -1 none
+    int quartersForY (float y) const;
+    void setHit (int bar, int quarters);    // 0 = back to the default
     AcidMidProcessor& proc;
     int dragBorder = -1;
+    int editBar = -1;                       // the hit you pressed
+    bool painted = false;
 };
 
 //==============================================================================
@@ -147,7 +153,8 @@ private:
                      riseButton { "RISE" }, pedalButton { "PEDAL" },
                      pedalPlay { "PLAY PEDAL" }, squareButton { "SQUARE" };
     DragChip pedalDrag { "DRAG PEDAL" };
-    amui::Knob variation { "VARIATION" }, density { "DENSITY" }, accents { "ACCENTS" };
+    amui::Knob variation { "VARIATION" }, density { "DENSITY" }, accents { "ACCENTS" }, stab { "STAB" };
+    juce::TextButton resetHits { "RESET HITS" };
     amui::Knob cutoff { "CUTOFF" }, reso { "RESO" }, envMod { "ENV MOD" }, decay { "DECAY" }, drive { "DRIVE" }, volume { "VOLUME" };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> squareAttach;

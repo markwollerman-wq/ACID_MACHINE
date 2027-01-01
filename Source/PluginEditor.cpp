@@ -243,14 +243,67 @@ int SectionStrip::borderAt (float x) const
     return -1;
 }
 
+juce::Rectangle<float> SectionStrip::lane() const
+{
+    return { 8.0f, 16.0f, (float) getWidth() - 16.0f, (float) getHeight() - 30.0f };
+}
+
+int SectionStrip::hitAt (float x) const
+{
+    const int bar = (int) std::floor ((x - 8.0f) / ((float) getWidth() - 16.0f) * juce::jmax (1, proc.getSettings().shape.bars));
+    for (auto& h : acid::hits (proc.getSettings().shape)) if (h.bar == bar) return bar;
+    return -1;
+}
+
+int SectionStrip::quartersForY (float y) const
+{
+    const auto l = lane();
+    const float f = (l.getBottom() - 2.0f - y) / (l.getHeight() - 4.0f);
+    return juce::jlimit (1, 4, (int) std::ceil (f * 4.0f - 0.001f));
+}
+
+void SectionStrip::setHit (int bar, int quarters)
+{
+    auto s = proc.getSettings().shape;
+    int def = 4;
+    for (auto& h : acid::hits (s)) if (h.bar == bar) def = h.defaultQuarters;
+    if (quarters <= 0 || quarters == def) s.hitDensity.erase (bar);
+    else s.hitDensity[bar] = quarters;
+    if (s.hitDensity != proc.getSettings().shape.hitDensity) proc.setShape (s, false);
+}
+
 void SectionStrip::mouseMove (const juce::MouseEvent& e)
 {
-    setMouseCursor (borderAt (e.position.x) >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (borderAt (e.position.x) >= 0 ? juce::MouseCursor::LeftRightResizeCursor
+                    : (hitAt (e.position.x) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));
+}
+
+void SectionStrip::mouseUp (const juce::MouseEvent& e)
+{
+    // a plain click on a hit steps it 1/4 -> 1/2 -> 3/4 -> full -> 1/4
+    if (editBar >= 0 && ! painted && ! e.mods.isPopupMenu() && ! e.mods.isAltDown())
+        for (auto& h : acid::hits (proc.getSettings().shape))
+            if (h.bar == editBar) { setHit (editBar, h.quarters % 4 + 1); break; }
+    dragBorder = -1;
+    editBar = -1;
+    painted = false;
 }
 
 void SectionStrip::mouseDown (const juce::MouseEvent& e)
 {
+    editBar = -1;
+    painted = false;
     dragBorder = borderAt (e.position.x);
+    if (dragBorder < 0)
+    {
+        editBar = hitAt (e.position.x);
+        if (editBar >= 0 && (e.mods.isPopupMenu() || e.mods.isAltDown()))   // right / Alt-click: back to the default
+        {
+            setHit (editBar, 0);
+            editBar = -1;
+        }
+        return;
+    }
     // borders on top of each other: moving left takes the lowest one that sits there
     while (dragBorder > 0 && borderBar (dragBorder - 1) == borderBar (dragBorder) && e.position.x < xForBar (borderBar (dragBorder)))
         --dragBorder;
@@ -258,7 +311,15 @@ void SectionStrip::mouseDown (const juce::MouseEvent& e)
 
 void SectionStrip::mouseDrag (const juce::MouseEvent& e)
 {
-    if (dragBorder < 0) return;
+    if (dragBorder < 0)
+    {
+        // drag on the hits: set their height (density) to where the mouse is - sweep to paint a ramp
+        if (editBar < 0 || e.getDistanceFromDragStart() < 3) return;
+        painted = true;
+        const int bar = hitAt (e.position.x);
+        if (bar >= 0) setHit (bar, quartersForY (e.position.y));
+        return;
+    }
     auto s = proc.getSettings().shape;
     const int bar = juce::jlimit (0, s.bodyBars(), barForX (e.position.x));
     const auto before = proc.getSettings().shape;
@@ -311,13 +372,8 @@ void SectionStrip::paint (juce::Graphics& g)
         juce::String label = kindName (sec.kind);
         if (sec.kind == Kind::stabs)
         {
-            // a tick where each stab lands
-            g.setColour (c.withAlpha (0.9f));
-            for (int b = sec.start; b < sec.end; b += sec.period)
-                g.fillRect (xForBar (b) + 1.0f, block.getBottom() - 9.0f, juce::jmax (2.0f, xForBar (b + 1) - xForBar (b) - 2.0f) * 0.5f, 6.0f);
             const int n = (sec.end - sec.start + sec.period - 1) / sec.period;
-            label = (sec.period == 1 ? juce::String ("EVERY BAR") : "EVERY " + juce::String (sec.period)) + " x" + juce::String (n)
-                    + "  " + juce::String (sec.quarters) + "/4";
+            label = (sec.period == 1 ? juce::String ("EVERY BAR") : "EVERY " + juce::String (sec.period)) + " x" + juce::String (n);
         }
         if (sec.kind == Kind::riser)
         {
@@ -340,6 +396,22 @@ void SectionStrip::paint (juce::Graphics& g)
         g.drawFittedText (label + "  " + juce::String (sec.start + 1) + "-" + juce::String (sec.end),
                           block.reduced (6.0f, 3.0f).withTrimmedBottom (sec.kind == Kind::riser ? 10.0f : 0.0f).toNearestInt(),
                           juce::Justification::centred, 1, 0.6f);
+    }
+    // the hits: height = how much of the bar each one plays (1/4 ... full); white outline = set by hand
+    for (auto& h : acid::hits (s))
+    {
+        const float x0 = xForBar (h.bar) + 1.0f, x1 = xForBar (h.bar + 1) - 1.0f;
+        const float full = lane.getHeight() - 4.0f;
+        auto col = juce::Rectangle<float>::leftTopRightBottom (x0, lane.getBottom() - 2.0f - full * h.quarters / 4.0f,
+                                                               juce::jmax (x0 + 1.5f, x1), lane.getBottom() - 2.0f);
+        const auto c = kindColour (h.kind);
+        g.setColour (c.withAlpha (h.overridden ? 0.75f : 0.45f));
+        g.fillRect (col);
+        if (h.overridden && col.getWidth() >= 3.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.drawRect (col, 1.0f);
+        }
     }
     // draggable borders
     if (s.build || s.intro)
@@ -370,8 +442,8 @@ void SectionStrip::paint (juce::Graphics& g)
     }
     g.setColour (muted);
     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-    g.drawText (s.intro ? "ARRANGEMENT  -  INTRO: hits every 4 bars (1/4 bar), every 2 (1/2), every bar (3/4), then full bars. Drag the borders."
-                : (s.build ? "ARRANGEMENT  -  BUILD: 1/4, 1/2, 3/4 of each bar, then full. Drag the white borders to set where each starts." : juce::String ("ARRANGEMENT")),
+    g.drawText (s.intro || s.build ? "ARRANGEMENT  -  drag the white borders  |  click a hit: 1/4 > 1/2 > 3/4 > full  |  drag across hits to paint  |  right-click: default"
+                                   : juce::String ("ARRANGEMENT"),
                 juce::Rectangle<float> (8.0f, 0.0f, r.getWidth() - 16.0f, 14.0f), juce::Justification::centredLeft);
 }
 
@@ -660,7 +732,25 @@ AcidMidContent::AcidMidContent (AcidMidProcessor& p) : proc (p), strip (p), hist
                      &riseButton, &pedalButton, &pedalPlay, &squareButton })
         addAndMakeVisible (*b);
     addAndMakeVisible (pedalDrag);
-    for (auto* k : { &variation, &density, &accents, &cutoff, &reso, &envMod, &decay, &drive, &volume }) addAndMakeVisible (*k);
+    for (auto* k : { &variation, &density, &accents, &stab, &cutoff, &reso, &envMod, &decay, &drive, &volume }) addAndMakeVisible (*k);
+    addAndMakeVisible (resetHits);
+    stab.slider.setRange (0.0, 4.0, 1.0);
+    stab.format = [] (double v)
+    {
+        static const char* names[] = { "GROW", "1/4 bar", "1/2 bar", "3/4 bar", "FULL" };
+        return juce::String (names[juce::jlimit (0, 4, (int) std::round (v))]);
+    };
+    stab.slider.onValueChange = [this]
+    {
+        stab.repaint();
+        if (updating) return;
+        auto s = proc.getSettings().shape;
+        s.stabDensity = (int) std::round (stab.slider.getValue());
+        proc.setShape (s, false);
+    };
+    stab.slider.setTooltip ("How much of the bar each intro hit plays: GROW (longer with each stage), or 1/4, 1/2, 3/4, FULL for every hit. Click hits on the strip to set them one by one.");
+    resetHits.onClick = [this] { auto s = proc.getSettings().shape; s.hitDensity.clear(); proc.setShape (s, false); };
+    resetHits.setTooltip ("Forget the hits you set by hand");
     addAndMakeVisible (strip);
     addAndMakeVisible (history);
     for (int i = 0; i < NUM_CARDS; ++i)
@@ -797,6 +887,9 @@ void AcidMidContent::refresh()
                                               : "BUILD: how much of the build is sparse vs full. All the way up = full from bar 1.");
     density.repaint();
     accents.slider.setValue (st.shape.accents, juce::dontSendNotification);
+    stab.slider.setValue (st.shape.stabDensity, juce::dontSendNotification);
+    stab.setEnabled (st.shape.intro);
+    resetHits.setEnabled ((st.shape.intro || st.shape.build) && ! st.shape.hitDensity.empty());
     for (auto& c : cards) c->refresh();
     strip.repaint();
     history.repaint();
@@ -845,8 +938,10 @@ void AcidMidContent::resized()
     pedalButton.setBounds (382, y2, 72, 30);
     pedalPlay.setBounds (458, y2, 100, 30);
     pedalDrag.setBounds (562, y2, 108, 30);
-    strip.setBounds (24, 198, 860, 68);
-    density.setBounds (900, 156, 84, 108);
+    resetHits.setBounds (690, y2, 100, 30);
+    strip.setBounds (24, 198, 790, 68);
+    stab.setBounds (818, 156, 84, 108);
+    density.setBounds (903, 156, 84, 108);
     accents.setBounds (988, 156, 84, 108);
 
     // cards: 5 x 2

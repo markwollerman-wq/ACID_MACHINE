@@ -434,6 +434,12 @@ void AcidMidProcessor::getStateInformation (juce::MemoryBlock& dest)
     xml.setAttribute ("stab2End", s.stab2End);
     xml.setAttribute ("stab1End", s.stab1End);
     xml.setAttribute ("threeEnd", s.threeEnd);
+    xml.setAttribute ("stabDensity", s.stabDensity);
+    {
+        juce::String hd;
+        for (auto& [b, q] : s.hitDensity) hd << b << ":" << q << ";";
+        xml.setAttribute ("hitDensity", hd);
+    }
     xml.setAttribute ("rise", s.rise);
     xml.setAttribute ("lift", s.lift);
     xml.setAttribute ("density", s.density);
@@ -480,6 +486,11 @@ void AcidMidProcessor::setStateInformation (const void* data, int size)
     s.stab2End = xml->getIntAttribute ("stab2End", 0);
     s.stab1End = xml->getIntAttribute ("stab1End", s.stab2End);
     s.threeEnd = xml->getIntAttribute ("threeEnd", s.halfEnd);
+    s.stabDensity = juce::jlimit (0, 4, xml->getIntAttribute ("stabDensity", 0));
+    s.hitDensity.clear();
+    for (auto& item : juce::StringArray::fromTokens (xml->getStringAttribute ("hitDensity"), ";", ""))
+        if (item.contains (":")) s.hitDensity[item.upToFirstOccurrenceOf (":", false, false).getIntValue()]
+                                     = juce::jlimit (1, 4, item.fromFirstOccurrenceOf (":", false, false).getIntValue());
     s.rise = xml->getBoolAttribute ("rise", false);
     s.lift = xml->getIntAttribute ("lift", 0);
     s.density = (float) xml->getDoubleAttribute ("density", 1.0);

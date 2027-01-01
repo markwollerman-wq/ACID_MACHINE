@@ -83,6 +83,8 @@ namespace acid
         float pattern = 0.5f;                // INTRO knob: 0 = long on every-4, 0.5 = equal stab counts, 1 = quick to every-bar
         int stab4End = 0, stab2End = 0;      // INTRO borders (bar indices inside the body)
         int stab1End = 0;                    // INTRO: end of the every-bar 3/4 hits (full bars after it)
+        int stabDensity = 0;                 // STAB knob (INTRO): 0 = GROW with the stages, 1-4 = every hit plays 1-4 beats
+        std::map<int, int> hitDensity;       // per-hit overrides: bar -> beats (1-4), INTRO and BUILD only
         bool rise = false;                   // last 8 bars = the 4-2-2 riser
         int lift = 0;
         float density = 1.0f;                // 0 = all sparse ... 1 = all full
@@ -102,6 +104,8 @@ namespace acid
 
     struct Section { int start = 0, end = 0; Kind kind = Kind::full; Kind riserDensity = Kind::full; int period = 1; int quarters = 4; };
     Notes barPortion (const Notes& notes, int bars, int quarters);   // the first 1-4 beats of every bar
+    struct Hit { int bar; int quarters; int defaultQuarters; bool overridden; Kind kind; };
+    std::vector<Hit> hits (const Shape&);    // every hit of an INTRO or BUILD (not the riser), with its beats
     std::vector<Section> sections (const Shape&);
 
     Riff pedalize (const Riff&, Key);        // pedal mode: the riff keeps snapping back to the root
